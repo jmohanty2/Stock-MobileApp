@@ -10,6 +10,7 @@ import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.JsonParseException;
+import com.joelwhissel.personalstocktracker.data.local.AlertDao;
 import com.joelwhissel.personalstocktracker.data.local.AppDatabase;
 import com.joelwhissel.personalstocktracker.data.local.HoldingDao;
 import com.joelwhissel.personalstocktracker.data.local.HoldingEntity;
@@ -50,6 +51,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import retrofit2.Call;
@@ -63,10 +65,16 @@ public class StockRepositoryImpl implements StockRepository {
 
     private static final Pattern TICKER = Pattern.compile("[A-Z0-9.\\-]{1,10}");
 
-    private final AppDatabase db;
+    /** Runs a block of DAO calls as one database transaction. */
+    public interface TransactionRunner {
+        void run(Runnable body);
+    }
+
     private final StockDao stockDao;
     private final HoldingDao holdingDao;
     private final PriceHistoryDao historyDao;
+    private final AlertDao alertDao;
+    private final TransactionRunner transactions;
     private final FinnhubApi finnhub;
     private final AlphaVantageApi alphaVantage;
     private final AlertRepository alertRepository;
@@ -83,14 +91,18 @@ public class StockRepositoryImpl implements StockRepository {
     private int visibleScreens;
     private ScheduledFuture<?> refreshTask;
 
-    public StockRepositoryImpl(AppDatabase db, FinnhubApi finnhub, AlphaVantageApi alphaVantage,
+    public StockRepositoryImpl(StockDao stockDao, HoldingDao holdingDao,
+                               PriceHistoryDao historyDao, AlertDao alertDao,
+                               TransactionRunner transactions,
+                               FinnhubApi finnhub, AlphaVantageApi alphaVantage,
                                AlertRepository alertRepository, SettingsRepository settings,
                                ExecutorService executor, ScheduledExecutorService scheduler,
                                Executor mainExecutor, RateLimiter finnhubLimiter, Clock clock) {
-        this.db = db;
-        this.stockDao = db.stockDao();
-        this.holdingDao = db.holdingDao();
-        this.historyDao = db.priceHistoryDao();
+        this.stockDao = stockDao;
+        this.holdingDao = holdingDao;
+        this.historyDao = historyDao;
+        this.alertDao = alertDao;
+        this.transactions = transactions;
         this.finnhub = finnhub;
         this.alphaVantage = alphaVantage;
         this.alertRepository = alertRepository;
@@ -106,7 +118,9 @@ public class StockRepositoryImpl implements StockRepository {
     public static StockRepositoryImpl create(Context context, AlertRepository alertRepository,
                                              SettingsRepository settings) {
         ApiClient api = ApiClient.create();
-        return new StockRepositoryImpl(AppDatabase.getInstance(context),
+        AppDatabase db = AppDatabase.getInstance(context);
+        return new StockRepositoryImpl(db.stockDao(), db.holdingDao(), db.priceHistoryDao(),
+                db.alertDao(), db::runInTransaction,
                 api.finnhub(), api.alphaVantage(), alertRepository, settings,
                 Executors.newFixedThreadPool(4),
                 Executors.newSingleThreadScheduledExecutor(),
@@ -185,7 +199,7 @@ public class StockRepositoryImpl implements StockRepository {
     public void countAlertsDeletedOnRemove(String ticker, Callback<Integer> callback) {
         String t = normalize(ticker);
         runAndDeliver(() -> Resource.success(
-                holdingDao.get(t) != null ? 0 : db.alertDao().countForTicker(t)), callback);
+                holdingDao.get(t) != null ? 0 : alertDao.countForTicker(t)), callback);
     }
 
     // ---------------------------------------------------------------- portfolio
@@ -212,7 +226,7 @@ public class StockRepositoryImpl implements StockRepository {
     @Override
     public void updateHolding(String ticker, double shares, double avgBuyPrice) {
         String t = normalize(ticker);
-        executor.execute(() -> db.runInTransaction(() -> {
+        executor.execute(() -> transactions.run(() -> {
             HoldingEntity h = holdingDao.get(t);
             if (h == null) return;
             h.shares = shares;
@@ -228,7 +242,7 @@ public class StockRepositoryImpl implements StockRepository {
     }
 
     void removeHoldingSync(String ticker) {
-        db.runInTransaction(() -> {
+        transactions.run(() -> {
             HoldingEntity h = holdingDao.get(ticker);
             if (h == null) return;
             holdingDao.delete(h);
@@ -292,7 +306,7 @@ public class StockRepositoryImpl implements StockRepository {
             }
         }
 
-        List<StockQuote> saved = db.runInTransaction(() -> {
+        List<StockQuote> saved = inTransaction(() -> {
             List<StockQuote> out = new ArrayList<>();
             for (Map.Entry<String, QuoteDto> e : fetched.entrySet()) {
                 StockQuote q = RemoteMapper.toStockQuote(e.getKey(), null, e.getValue());
@@ -365,7 +379,7 @@ public class StockRepositoryImpl implements StockRepository {
             return;
         }
         if (rows.isEmpty()) return;
-        db.runInTransaction(() -> {
+        transactions.run(() -> {
             if (stockDao.getStock(t) == null) return;
             historyDao.insertAll(rows);
             stockDao.setHistoryFetchedOn(t, today);
@@ -400,7 +414,7 @@ public class StockRepositoryImpl implements StockRepository {
     private <T> Resource<T> track(String t, Attach<T> attach) {
         if (!TICKER.matcher(t).matches()) return Resource.error(ErrorType.STOCK_NOT_FOUND);
 
-        Resource<T> local = db.runInTransaction(() -> attachExisting(t, attach));
+        Resource<T> local = inTransaction(() -> attachExisting(t, attach));
         if (local != null) return local;
         if (stockDao.countTracked() >= MAX_TRACKED) return Resource.error(ErrorType.LIMIT_REACHED);
 
@@ -411,7 +425,7 @@ public class StockRepositoryImpl implements StockRepository {
             return Resource.error(e.type);
         }
 
-        return db.runInTransaction(() -> {
+        return inTransaction(() -> {
             Resource<T> existing = attachExisting(t, attach);
             if (existing != null) return existing;
             if (stockDao.countTracked() >= MAX_TRACKED) {
@@ -513,6 +527,13 @@ public class StockRepositoryImpl implements StockRepository {
                 mainExecutor.execute(() -> callback.onResult(r));
             }
         });
+    }
+
+    /** {@link TransactionRunner} for a block that returns a value. */
+    private <V> V inTransaction(Supplier<V> body) {
+        List<V> result = new ArrayList<>(1);
+        transactions.run(() -> result.add(body.get()));
+        return result.get(0);
     }
 
     private static <X, Y> LiveData<Y> map(LiveData<X> source, Function<X, Y> fn) {

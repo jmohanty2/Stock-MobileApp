@@ -22,7 +22,6 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 
 import com.google.gson.Gson;
 import com.joelwhissel.personalstocktracker.data.local.AlertDao;
-import com.joelwhissel.personalstocktracker.data.local.AppDatabase;
 import com.joelwhissel.personalstocktracker.data.local.StockEntity;
 import com.joelwhissel.personalstocktracker.data.remote.AlphaVantageApi;
 import com.joelwhissel.personalstocktracker.data.remote.ApiException;
@@ -52,7 +51,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -77,22 +75,9 @@ public class StockRepositoryImplTest {
     private StockRepositoryImpl repo;
 
     @Before
-    @SuppressWarnings("unchecked")
-    public void setUp() throws Exception {
+    public void setUp() {
         daos = new InMemoryDaos();
         alertDao = mock(AlertDao.class);
-        AppDatabase db = mock(AppDatabase.class);
-        when(db.stockDao()).thenReturn(daos.stockDao);
-        when(db.holdingDao()).thenReturn(daos.holdingDao);
-        when(db.priceHistoryDao()).thenReturn(daos.historyDao);
-        when(db.alertDao()).thenReturn(alertDao);
-        doAnswer(inv -> {
-            ((Runnable) inv.getArgument(0)).run();
-            return null;
-        }).when(db).runInTransaction(any(Runnable.class));
-        when(db.runInTransaction(any(Callable.class)))
-                .thenAnswer(inv -> ((Callable<?>) inv.getArgument(0)).call());
-
         finnhub = mock(FinnhubApi.class);
         alphaVantage = mock(AlphaVantageApi.class);
         alerts = mock(AlertRepository.class);
@@ -101,7 +86,8 @@ public class StockRepositoryImplTest {
         mainThread = new ArrayList<>();
         Clock clock = Clock.fixed(Instant.parse(TODAY + "T15:00:00Z"), ZoneOffset.UTC);
 
-        repo = new StockRepositoryImpl(db, finnhub, alphaVantage, alerts, settings,
+        repo = new StockRepositoryImpl(daos.stockDao, daos.holdingDao, daos.historyDao, alertDao,
+                Runnable::run, finnhub, alphaVantage, alerts, settings,
                 new DirectExecutorService(), scheduler, mainThread::add,
                 new RateLimiter(1000, 60_000L, RateLimiter.SYSTEM), clock);
     }
