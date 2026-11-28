@@ -21,8 +21,32 @@ public interface StockDao {
     StockEntity getStock(String ticker);
     @Query("UPDATE stocks SET inWatchlist = :status WHERE ticker = :ticker")
     void setInWatchlist(String ticker, boolean status);
-    @Query("SELECT * FROM stocks WHERE inWatchlist = 1")
+    @Query("SELECT * FROM stocks WHERE inWatchlist = 1 ORDER BY ticker")
     LiveData<List<StockEntity>> observeWatchlist();
+
+    /** Rows that have a holding. */
+    @Query("SELECT * FROM stocks WHERE ticker IN (SELECT ticker FROM holdings) ORDER BY ticker")
+    LiveData<List<StockEntity>> observeHeld();
+
+    /** The row for a ticker while it is tracked; null otherwise. */
+    @Query("SELECT * FROM stocks WHERE ticker = :ticker "
+            + "AND (inWatchlist = 1 OR ticker IN (SELECT ticker FROM holdings))")
+    LiveData<StockEntity> observeTracked(String ticker);
+
+    /** Writes only the quote columns, so a concurrent watchlist change is not overwritten. */
+    @Query("UPDATE stocks SET currentPrice = :price, change = :change, "
+            + "changePercent = :changePercent, open = :open, dayHigh = :dayHigh, "
+            + "dayLow = :dayLow, previousClose = :previousClose, lastUpdated = :lastUpdated "
+            + "WHERE ticker = :ticker")
+    int updateQuote(String ticker, double price, double change, double changePercent,
+                    double open, double dayHigh, double dayLow, double previousClose,
+                    long lastUpdated);
+
+    @Query("UPDATE stocks SET historyFetchedOn = :date WHERE ticker = :ticker")
+    void setHistoryFetchedOn(String ticker, String date);
+
+    @Query("UPDATE stocks SET lastReminderAt = :timeMillis WHERE ticker = :ticker")
+    void setLastReminderAt(String ticker, long timeMillis);
 
     /** Tracked rows (watchlist or portfolio). */
     @Query("SELECT * FROM stocks WHERE inWatchlist = 1 "

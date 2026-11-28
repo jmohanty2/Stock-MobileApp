@@ -24,7 +24,6 @@ public interface AlertDao {
     @Query("UPDATE price_alerts SET active = 0, triggeredAt = :now WHERE id = :id AND active = 1")
     int markTriggered(long id, long now);   // returns 1 only for the caller that fired the alert
 
-
-
-
+    @Query("SELECT COUNT(*) FROM price_alerts WHERE ticker = :ticker")
+    int countForTicker(String ticker);
 }
