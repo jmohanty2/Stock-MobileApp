@@ -26,4 +26,15 @@ public interface AlertDao {
 
     @Query("SELECT COUNT(*) FROM price_alerts WHERE ticker = :ticker")
     int countForTicker(String ticker);
+    @Query("UPDATE price_alerts SET active = :active " +
+            "WHERE id = :id AND " +
+            "(:active = 0 OR triggeredAt IS NULL)")
+    void updateAlertState(long id, boolean active);
+    @Query("UPDATE price_alerts SET active = 1, " +
+            "triggeredAt = NULL, basePrice = :basePrice " +
+            "WHERE id = :id")
+    void rearmAlert(long id, double basePrice);
+
+
+
 }
