@@ -1,16 +1,23 @@
 package com.joelwhissel.personalstocktracker;
 
 import android.content.Context;
-
 import androidx.annotation.VisibleForTesting;
 
+import com.joelwhissel.personalstocktracker.data.local.AlertDao;
+import com.joelwhissel.personalstocktracker.data.local.AppDatabase;
+import com.joelwhissel.personalstocktracker.data.local.StockDao;
 import com.joelwhissel.personalstocktracker.data.repository.AlertRepository;
+import com.joelwhissel.personalstocktracker.data.repository.AlertRepositoryImpl;
 import com.joelwhissel.personalstocktracker.data.repository.SettingsRepository;
+import com.joelwhissel.personalstocktracker.data.repository.SettingsRepositoryImpl;
 import com.joelwhissel.personalstocktracker.data.repository.StockRepository;
+import com.joelwhissel.personalstocktracker.data.repository.StockRepositoryImpl;
 import com.joelwhissel.personalstocktracker.data.repository.fake.FakeAlertRepository;
 import com.joelwhissel.personalstocktracker.data.repository.fake.FakeSettingsRepository;
 import com.joelwhissel.personalstocktracker.data.repository.fake.FakeStockRepository;
 import com.joelwhissel.personalstocktracker.domain.AlertNotifier;
+
+import java.util.concurrent.Executors;
 
 /**
  * Hands out the app's single repository instances. ViewModels and workers get repositories
@@ -24,9 +31,9 @@ public final class ServiceLocator {
 
     /**
      * true: in-memory fakes with sample data, no API keys or network needed.
-     * false: Room and the market-data APIs (wired in phase 2).
+     * false: Room and the market-data APIs.
      */
-    public static final boolean USE_FAKES = true;
+    public static final boolean USE_FAKES = false;
 
     private static Context appContext;
     private static AlertNotifier alertNotifier;
@@ -96,11 +103,13 @@ public final class ServiceLocator {
             alertRepository = alerts;
             settingsRepository = new FakeSettingsRepository();
         } else {
-            if (appContext == null) {
-                throw new IllegalStateException("ServiceLocator.init() was not called");
-            }
-            throw new IllegalStateException(
-                    "Real repositories are not wired yet; keep USE_FAKES = true until phase 2");
+            AppDatabase appDatabase = AppDatabase.getInstance(appContext);
+            AlertDao alertDao = appDatabase.alertDao();
+            StockDao stockDao = appDatabase.stockDao();
+
+            alertRepository = new AlertRepositoryImpl(alertDao, stockDao, alertNotifier, Executors.newSingleThreadScheduledExecutor());
+            settingsRepository = SettingsRepositoryImpl.create(appContext);
+            stockRepository = StockRepositoryImpl.create(appContext, alertRepository, settingsRepository);
         }
     }
 }
