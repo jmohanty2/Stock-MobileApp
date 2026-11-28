@@ -38,9 +38,8 @@ import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,6 +69,7 @@ public class StockRepositoryImplTest {
     private FakeSettingsRepository settings;
     private RecordingScheduler scheduler;
     private List<Runnable> mainThread;
+    private MutableClock clock;
     private StockRepositoryImpl repo;
 
     @Before
@@ -82,7 +82,7 @@ public class StockRepositoryImplTest {
         settings = new FakeSettingsRepository();
         scheduler = new RecordingScheduler();
         mainThread = new ArrayList<>();
-        Clock clock = Clock.fixed(Instant.parse(TODAY + "T15:00:00Z"), ZoneOffset.UTC);
+        clock = new MutableClock(Instant.parse(TODAY + "T15:00:00Z"));
 
         repo = new StockRepositoryImpl(daos.stockDao, daos.holdingDao, daos.historyDao, alertDao,
                 Runnable::run, finnhub, alphaVantage, alerts, settings,
@@ -379,6 +379,73 @@ public class StockRepositoryImplTest {
         assertEquals(StockRepository.REFRESH_INTERVAL_MS, scheduler.delays.get(0).longValue());
         assertEquals(TimeUnit.MILLISECONDS, scheduler.units.get(0));
         assertEquals(1, task.cancelCount);
+    }
+
+    @Test
+    public void purgeOrphansAsync_deletesUntrackedRowsOnly() {
+        daos.putStock("AAPL", true, 190);
+        daos.putStock("MSFT", false, 415);
+        daos.putHolding("MSFT", 2, 400);
+        daos.putStock("KO", false, 63);   // left behind by a kill during an Undo window
+        daos.putHistory("KO", "2026-11-26", 63);
+
+        repo.purgeOrphansAsync();
+
+        assertNotNull(daos.stocks.get("AAPL"));
+        assertNotNull(daos.stocks.get("MSFT"));
+        assertNull(daos.stocks.get("KO"));
+        assertNull(daos.history.get("KO"));
+    }
+
+    // ---------------------------------------------------------------- rate-limit back-off
+
+    @Test
+    public void http429_pausesFinnhubCallsForTwoMinutes_thenResumes() {
+        daos.putStock("AAPL", true, 190);
+        when(finnhub.getQuote("AAPL"))
+                .thenReturn(StubCall.fail(new ApiException(429, true, "limit")));
+
+        assertEquals(ErrorType.NETWORK_ERROR, repo.refreshQuotesSync(List.of("AAPL")).error);
+        assertTrue(repo.isFinnhubBackingOff());
+
+        clock.advance(Duration.ofMillis(StockRepositoryImpl.RATE_LIMIT_BACKOFF_MS - 1));
+        assertEquals(ErrorType.NETWORK_ERROR, repo.refreshQuotesSync(List.of("AAPL")).error);
+        assertEquals(ErrorType.NETWORK_ERROR, repo.addToWatchlistSync("MSFT").error);
+        verify(finnhub, times(1)).getQuote("AAPL");
+        verify(finnhub, never()).search(anyString());
+        assertEquals(ErrorType.NETWORK_ERROR, repo.observeRefreshError().getValue());
+
+        clock.advance(Duration.ofMillis(1));
+        givenQuote("AAPL", 195.5, 190);
+        assertFalse(repo.isFinnhubBackingOff());
+        assertEquals(Resource.Status.SUCCESS, repo.refreshQuotesSync(List.of("AAPL")).status);
+        assertEquals(195.5, daos.stocks.get("AAPL").currentPrice, DELTA);
+        assertNull(repo.observeRefreshError().getValue());
+    }
+
+    @Test
+    public void otherFailures_doNotPauseFinnhubCalls() {
+        daos.putStock("AAPL", true, 190);
+        when(finnhub.getQuote("AAPL"))
+                .thenReturn(StubCall.fail(new ApiException(503, false, "server")))
+                .thenReturn(StubCall.fail(new SocketTimeoutException()))
+                .thenReturn(StubCall.httpError(403));
+
+        for (int i = 0; i < 3; i++) repo.refreshQuotesSync(List.of("AAPL"));
+
+        assertFalse(repo.isFinnhubBackingOff());
+        verify(finnhub, times(3)).getQuote("AAPL");
+    }
+
+    @Test
+    public void alphaVantageRateLimit_doesNotPauseFinnhubCalls() {
+        daos.putStock("AAPL", true, 190);
+        when(alphaVantage.getDailySeries("AAPL"))
+                .thenReturn(StubCall.fail(new ApiException(200, true, "Note")));
+
+        repo.getHistorySync("AAPL", 30);
+
+        assertFalse(repo.isFinnhubBackingOff());
     }
 
     // ---------------------------------------------------------------- history

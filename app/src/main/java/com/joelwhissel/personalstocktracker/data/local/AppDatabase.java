@@ -24,6 +24,10 @@ public abstract class AppDatabase extends RoomDatabase {
                 if (appDatabase == null) {
                     appDatabase = Room.databaseBuilder(context.getApplicationContext(),
                                     AppDatabase.class, DATABASE_NAME)
+                            // Kept on purpose: version 1 is the only schema ever shipped, so no
+                            // installed database can need a migration. Before bumping the
+                            // version, add a Migration instead; this fallback would wipe the
+                            // user's watchlist, holdings and alerts.
                             .fallbackToDestructiveMigration(true)
                             .build();
                 }

@@ -20,6 +20,7 @@ import com.joelwhissel.personalstocktracker.data.local.StockDao;
 import com.joelwhissel.personalstocktracker.data.local.StockEntity;
 import com.joelwhissel.personalstocktracker.data.remote.AlphaVantageApi;
 import com.joelwhissel.personalstocktracker.data.remote.ApiClient;
+import com.joelwhissel.personalstocktracker.data.remote.ApiException;
 import com.joelwhissel.personalstocktracker.data.remote.FinnhubApi;
 import com.joelwhissel.personalstocktracker.data.remote.RemoteMapper;
 import com.joelwhissel.personalstocktracker.data.remote.dto.DailyDto;
@@ -63,6 +64,9 @@ public class StockRepositoryImpl implements StockRepository {
     /** Finnhub free tier. */
     static final int FINNHUB_CALLS_PER_MINUTE = 60;
 
+    /** After an HTTP 429 from Finnhub, no Finnhub calls are made for this long. */
+    static final long RATE_LIMIT_BACKOFF_MS = 120_000L;
+
     private static final Pattern TICKER = Pattern.compile("[A-Z0-9.\\-]{1,10}");
 
     /** Runs a block of DAO calls as one database transaction. */
@@ -90,6 +94,7 @@ public class StockRepositoryImpl implements StockRepository {
     private final Object refreshLock = new Object();
     private int visibleScreens;
     private ScheduledFuture<?> refreshTask;
+    private volatile long finnhubBlockedUntilMs;
 
     public StockRepositoryImpl(StockDao stockDao, HoldingDao holdingDao,
                                PriceHistoryDao historyDao, AlertDao alertDao,
@@ -298,7 +303,7 @@ public class StockRepositoryImpl implements StockRepository {
         ErrorType failure = null;
         for (String t : wanted) {
             try {
-                QuoteDto q = fetchFinnhub(finnhub.getQuote(t));
+                QuoteDto q = fetchFinnhub(() -> finnhub.getQuote(t));
                 if (!q.isNotFound()) fetched.put(t, q);
             } catch (FetchException e) {
                 failure = e.type;
@@ -326,6 +331,11 @@ public class StockRepositoryImpl implements StockRepository {
             alertRepository.evaluateAndNotify(prices);
         }
         return failure == null ? Resource.success(saved) : Resource.error(failure);
+    }
+
+    /** Deletes rows left untracked by a kill during an Undo window. Call once at app start. */
+    public void purgeOrphansAsync() {
+        executor.execute(stockDao::purgeOrphans);
     }
 
     @Override
@@ -450,11 +460,11 @@ public class StockRepositoryImpl implements StockRepository {
 
     /** Validates a new ticker against the API; returns an untracked row ready to insert. */
     private StockEntity fetchNewStock(String t) throws FetchException {
-        SearchDto search = fetchFinnhub(finnhub.search(t));
+        SearchDto search = fetchFinnhub(() -> finnhub.search(t));
         SearchDto.Result match = search.findExactMatch(t);
         if (match == null) throw new FetchException(ErrorType.STOCK_NOT_FOUND);
 
-        QuoteDto quote = fetchFinnhub(finnhub.getQuote(t));
+        QuoteDto quote = fetchFinnhub(() -> finnhub.getQuote(t));
         if (quote.isNotFound() || quote.currentPrice <= 0) {
             throw new FetchException(ErrorType.STOCK_NOT_FOUND);
         }
@@ -477,21 +487,45 @@ public class StockRepositoryImpl implements StockRepository {
     private static final class FetchException extends Exception {
         private static final long serialVersionUID = 1L;
         final ErrorType type;
+        /** The server answered HTTP 429. */
+        final boolean tooManyRequests;
 
         FetchException(ErrorType type) {
+            this(type, false);
+        }
+
+        FetchException(ErrorType type, boolean tooManyRequests) {
             super(type.name());
             this.type = type;
+            this.tooManyRequests = tooManyRequests;
         }
     }
 
-    private <T> T fetchFinnhub(Call<T> call) throws FetchException {
+    /** True while Finnhub calls are paused after an HTTP 429. */
+    boolean isFinnhubBackingOff() {
+        return clock.millis() < finnhubBlockedUntilMs;
+    }
+
+    /**
+     * Fails fast during a back-off, before the request is built, so timer ticks, adds and
+     * workers make no calls.
+     */
+    private <T> T fetchFinnhub(Supplier<Call<T>> request) throws FetchException {
+        if (isFinnhubBackingOff()) throw new FetchException(ErrorType.NETWORK_ERROR);
         try {
             finnhubLimiter.acquire();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new FetchException(ErrorType.NETWORK_ERROR);
         }
-        return fetch(call);
+        try {
+            return fetch(request.get());
+        } catch (FetchException e) {
+            if (e.tooManyRequests) {
+                finnhubBlockedUntilMs = clock.millis() + RATE_LIMIT_BACKOFF_MS;
+            }
+            throw e;
+        }
     }
 
     /** Timeouts, lost connections, HTTP errors and bad bodies all become NETWORK_ERROR. */
@@ -503,6 +537,8 @@ public class StockRepositoryImpl implements StockRepository {
                 throw new FetchException(ErrorType.NETWORK_ERROR);
             }
             return body;
+        } catch (ApiException e) {
+            throw new FetchException(ErrorType.NETWORK_ERROR, e.getHttpCode() == 429);
         } catch (IOException | JsonParseException e) {
             throw new FetchException(ErrorType.NETWORK_ERROR);
         }
