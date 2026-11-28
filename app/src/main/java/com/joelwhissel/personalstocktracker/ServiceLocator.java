@@ -103,13 +103,19 @@ public final class ServiceLocator {
             alertRepository = alerts;
             settingsRepository = new FakeSettingsRepository();
         } else {
+            if (appContext == null) {
+                throw new IllegalStateException("ServiceLocator.init() was not called");
+            }
             AppDatabase appDatabase = AppDatabase.getInstance(appContext);
             AlertDao alertDao = appDatabase.alertDao();
             StockDao stockDao = appDatabase.stockDao();
 
             alertRepository = new AlertRepositoryImpl(alertDao, stockDao, alertNotifier, Executors.newSingleThreadScheduledExecutor());
             settingsRepository = SettingsRepositoryImpl.create(appContext);
-            stockRepository = StockRepositoryImpl.create(appContext, alertRepository, settingsRepository);
+            StockRepositoryImpl stocks =
+                    StockRepositoryImpl.create(appContext, alertRepository, settingsRepository);
+            stocks.purgeOrphansAsync();   // created once per process, so this runs at app start
+            stockRepository = stocks;
         }
     }
 }

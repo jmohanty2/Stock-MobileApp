@@ -2,12 +2,14 @@ package com.joelwhissel.personalstocktracker;
 
 import android.app.Application;
 
+import androidx.lifecycle.ProcessLifecycleOwner;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
+import com.joelwhissel.personalstocktracker.data.repository.ForegroundRefreshObserver;
 import com.joelwhissel.personalstocktracker.util.NotificationHelper;
 import com.joelwhissel.personalstocktracker.worker.AlertCheckWorker;
 import com.joelwhissel.personalstocktracker.worker.SlowMoverWorker;
@@ -30,6 +32,11 @@ public class StockTrackerApp extends Application {
         notificationHelper.createNotificationChannels();
 
         ServiceLocator.setAlertNotifier(notificationHelper);
+
+        // Creates the repositories now (which purges orphan rows) and refreshes quotes while
+        // the app is in the foreground.
+        ProcessLifecycleOwner.get().getLifecycle().addObserver(
+                new ForegroundRefreshObserver(ServiceLocator.stockRepository()));
 
         //Schedule background workers.
         scheduleWorkers();
