@@ -5,12 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -51,6 +47,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Delayed;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -70,7 +68,7 @@ public class StockRepositoryImplTest {
     private AlphaVantageApi alphaVantage;
     private AlertRepository alerts;
     private FakeSettingsRepository settings;
-    private ScheduledExecutorService scheduler;
+    private RecordingScheduler scheduler;
     private List<Runnable> mainThread;
     private StockRepositoryImpl repo;
 
@@ -82,7 +80,7 @@ public class StockRepositoryImplTest {
         alphaVantage = mock(AlphaVantageApi.class);
         alerts = mock(AlertRepository.class);
         settings = new FakeSettingsRepository();
-        scheduler = mock(ScheduledExecutorService.class);
+        scheduler = new RecordingScheduler();
         mainThread = new ArrayList<>();
         Clock clock = Clock.fixed(Instant.parse(TODAY + "T15:00:00Z"), ZoneOffset.UTC);
 
@@ -368,20 +366,19 @@ public class StockRepositoryImplTest {
 
     @Test
     public void autoRefresh_oneTimerForManyScreens_cancelledAtZero() {
-        ScheduledFuture<?> task = mock(ScheduledFuture.class);
-        doAnswer(inv -> task).when(scheduler).scheduleWithFixedDelay(
-                any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
-
         repo.startAutoRefresh();
         repo.startAutoRefresh();
         repo.stopAutoRefresh();
-        verify(task, never()).cancel(false);
+        CancelCountingFuture task = scheduler.futures.get(0);
+        assertEquals(0, task.cancelCount);
         repo.stopAutoRefresh();
         repo.stopAutoRefresh();   // extra stop is ignored
 
-        verify(scheduler, times(1)).scheduleWithFixedDelay(any(Runnable.class),
-                eq(0L), eq(StockRepository.REFRESH_INTERVAL_MS), eq(TimeUnit.MILLISECONDS));
-        verify(task, times(1)).cancel(false);
+        assertEquals(1, scheduler.futures.size());
+        assertEquals(0L, scheduler.initialDelays.get(0).longValue());
+        assertEquals(StockRepository.REFRESH_INTERVAL_MS, scheduler.delays.get(0).longValue());
+        assertEquals(TimeUnit.MILLISECONDS, scheduler.units.get(0));
+        assertEquals(1, task.cancelCount);
     }
 
     // ---------------------------------------------------------------- history
@@ -537,6 +534,111 @@ public class StockRepositoryImplTest {
         live.observeForever(values::add);
         assertFalse("no value emitted", values.isEmpty());
         return values.get(values.size() - 1);
+    }
+
+    /** Hand-written because Mockito's inline mock maker cannot mock JDK concurrency interfaces here. */
+    private static final class RecordingScheduler extends AbstractExecutorService
+            implements ScheduledExecutorService {
+        final List<Long> initialDelays = new ArrayList<>();
+        final List<Long> delays = new ArrayList<>();
+        final List<TimeUnit> units = new ArrayList<>();
+        final List<CancelCountingFuture> futures = new ArrayList<>();
+
+        @Override
+        public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command, long initialDelay,
+                                                         long delay, TimeUnit unit) {
+            initialDelays.add(initialDelay);
+            delays.add(delay);
+            units.add(unit);
+            CancelCountingFuture future = new CancelCountingFuture();
+            futures.add(future);
+            return future;
+        }
+
+        @Override
+        public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay,
+                                                      long period, TimeUnit unit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            command.run();
+        }
+
+        @Override
+        public void shutdown() {
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return Collections.emptyList();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return false;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return true;
+        }
+    }
+
+    private static final class CancelCountingFuture implements ScheduledFuture<Object> {
+        int cancelCount;
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            cancelCount++;
+            return true;
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return cancelCount > 0;
+        }
+
+        @Override
+        public boolean isDone() {
+            return cancelCount > 0;
+        }
+
+        @Override
+        public Object get() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Object get(long timeout, TimeUnit unit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long getDelay(TimeUnit unit) {
+            return 0;
+        }
+
+        @Override
+        public int compareTo(Delayed other) {
+            return 0;
+        }
     }
 
     /** Runs tasks on the calling thread. */
