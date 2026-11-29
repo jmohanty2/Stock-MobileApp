@@ -1,3 +1,119 @@
 <resources>
     <string name="app_name">Personal Stock Tracker</string>
+
+    <!-- Navigation and actions -->
+    <string name="nav_home">Home</string>
+    <string name="nav_watchlist">Home</string>
+    <string name="nav_portfolio">Portfolio</string>
+    <string name="nav_profile">Profile</string>
+    <string name="hint_ticker">Ticker symbol (e.g. AAPL)</string>
+    <string name="hint_shares">Number of shares</string>
+    <string name="hint_buy_price">Average buy price ($)</string>
+    <string name="action_add">Add</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_edit_shares">Edit shares</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="menu_reminder_settings">Reminder settings</string>
+
+    <!-- Errors (design doc 3.5) -->
+    <string name="error_stock_not_found">Stock Not Found</string>
+    <string name="error_network">Network Error</string>
+    <string name="error_invalid_value">Invalid Value</string>
+    <string name="error_already_in_watchlist">Already in watchlist</string>
+    <string name="error_already_in_portfolio">Already in portfolio</string>
+    <string name="error_limit_reached">Tracking limit reached (50)</string>
+
+    <!-- Watchlist -->
+    <string name="empty_watchlist">Search a ticker to start tracking</string>
+    <string name="last_updated">Last updated %1$s</string>
+    <string name="undo_removed">%1$s removed</string>
+    <string name="undo_alerts_deleted">%1$s removed. Its alerts will be deleted.</string>
+
+    <!-- Portfolio -->
+    <string name="total_value">Total value</string>
+    <string name="today_gain">Today</string>
+    <string name="total_gain">Total</string>
+    <string name="confirm_remove_holding">Remove %1$s from your portfolio?</string>
+    <string name="confirm_remove_holding_alerts">Remove %1$s? Its alerts and history will also be deleted.</string>
+
+    <!-- Stock Details -->
+    <string name="history_as_of">History as of %1$s</string>
+    <string name="details_title">Stock Details</string>
+    <string name="details_quote">Quote Information</string>
+    <string name="details_open">Open</string>
+    <string name="details_day_high">Day High</string>
+    <string name="details_day_low">Day Low</string>
+    <string name="details_previous_close">Previous Close</string>
+
+    <!-- Stock Indicators -->
+    <string name="details_indicators">Stock Indicators</string>
+    <string name="indicators_unavailable">Indicators unavailable — try later</string>
+    <string name="details_five_day">5-Day Change</string>
+    <string name="details_thirty_day">30-Day Change</string>
+    <string name="details_sma20">20-Day Average</string>
+    <string name="details_range">30-Day Range</string>
+    <string name="details_volatility">Volatility</string>
+    <string name="details_chart">30-Day Price History</string>
+
+    <!-- Indicator explanations -->
+    <string name="details_change_up">Up %1$.2f%% over %2$d trading days</string>
+    <string name="details_change_down">Down %1$.2f%% over %2$d trading days</string>
+    <string name="details_change_flat">Unchanged over %1$d trading days</string>
+
+    <string name="details_above_sma">Price is above its 20-day average</string>
+    <string name="details_not_above_sma">Price is at or below its 20-day average</string>
+
+    <string name="details_range_description">Closed between %1$s and %2$s</string>
+
+    <string name="volatility_low">Low</string>
+    <string name="volatility_medium">Medium</string>
+    <string name="volatility_high">High</string>
+
+    <string name="volatility_low_description">Daily return volatility below 1%</string>
+    <string name="volatility_medium_description">Daily return volatility between 1% and 2.5%</string>
+    <string name="volatility_high_description">Daily return volatility above 2.5%</string>
+
+    <!-- Alerts -->
+    <string name="details_your_alerts">Your Alerts</string>
+    <string name="alert_type_percent">%</string>
+    <string name="alert_type_price">$</string>
+    <string name="alert_rises">Rises</string>
+    <string name="alert_falls">Falls</string>
+    <string name="alert_value">Target value</string>
+    <string name="alert_save">Save alert</string>
+    <string name="alert_saved">Alert saved</string>
+    <string name="alert_delete">Delete</string>
+    <string name="alert_enabled">Enabled</string>
+    <string name="alert_triggered">Triggered</string>
+    <string name="alert_empty">No price alerts</string>
+    <string name="alert_quote_required">Wait for the current stock price</string>
+
+    <string name="alert_rises_percent">Rises by %1$s%%</string>
+    <string name="alert_falls_percent">Falls by %1$s%%</string>
+    <string name="alert_rises_price">Rises to %1$s</string>
+    <string name="alert_falls_price">Falls to %1$s</string>
+
+    <!-- Reminder settings -->
+    <string name="reminder_settings_title">Slow-mover reminders</string>
+    <string name="hint_reminder_percent">Moved less than (%)</string>
+    <string name="hint_reminder_days">Over trading days</string>
+
+    <!-- Notification channels -->
+    <string name="channel_price_alerts">Price alerts</string>
+    <string name="channel_reminders">Stock reminders</string>
+
+    <!-- Notification messages -->
+    <string name="notification_alert_title">Price alert triggered</string>
+    <string name="notification_percent_up">%1$s rose %2$.1f%% to %3$s</string>
+    <string name="notification_percent_down">%1$s fell %2$.1f%% to %3$s</string>
+    <string name="notification_price_up">%1$s rose to %2$s</string>
+    <string name="notification_price_down">%1$s fell to %2$s</string>
+    <string name="notification_reminder_title">Slow-mover reminder</string>
+    <string name="notification_reminder_message">%1$s moved less than %2$.1f%% over %3$d trading days</string>
+
+    <!-- Notification permission -->
+    <string name="notification_permission_explanation">Enable notifications to receive stock price alerts.</string>
 </resources>
