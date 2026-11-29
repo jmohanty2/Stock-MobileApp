@@ -29,6 +29,14 @@ output-metadata.json
 # ---------- Logs and OS files ----------
 *.log
 .DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/.idea
+keystore.properties
+*.jks
 Thumbs.db
 desktop.ini
 
