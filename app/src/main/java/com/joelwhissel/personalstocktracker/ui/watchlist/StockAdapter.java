@@ -145,14 +145,11 @@ public class StockAdapter extends ListAdapter<StockQuote, StockAdapter.StockView
             int color = isPositive ? Color.parseColor("#4ADE80") : Color.parseColor("#F87171");
 
             List<Entry<Object>> entries = new ArrayList<>();
-            float basePrice = (float) stock.getPreviousClose();
-            int hash = stock.getTicker().hashCode();
-
-            for (int i = 0; i < 7; i++) {
-                float val = (float) (basePrice * (1.0 + Math.sin(i * 0.9 + hash % 7) * 0.02));
-                if (i == 6) val = (float) stock.getPrice();
-                entries.add(new Entry<>((float) i, val, null, null));
-            }
+            entries.add(new Entry<>(0f, (float) stock.getPreviousClose(), null, null));
+            entries.add(new Entry<>(1f, (float) stock.getOpen(), null, null));
+            entries.add(new Entry<>(2f, (float) stock.getDayLow(), null, null));
+            entries.add(new Entry<>(3f, (float) stock.getDayHigh(), null, null));
+            entries.add(new Entry<>(4f, (float) stock.getPrice(), null, null));
 
             LineDataSet<Object> dataSet = new LineDataSet<>(entries, "");
             dataSet.setMode(LineDataSet.Mode.CUBIC_BEZIER);

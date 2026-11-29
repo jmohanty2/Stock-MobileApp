@@ -29,11 +29,6 @@
         </activity>
 
         <activity
-            android:name=".ui.login.LoginActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
             android:name=".ui.watchlist.WatchlistActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

@@ -19,7 +19,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
 import com.joelwhissel.personalstocktracker.R;
-import com.joelwhissel.personalstocktracker.ui.login.LoginActivity;
+import com.joelwhissel.personalstocktracker.ui.watchlist.WatchlistActivity;
 
 public class SplashActivity extends AppCompatActivity {
 
@@ -51,7 +51,7 @@ public class SplashActivity extends AppCompatActivity {
                         .setDuration(100)
                         .withEndAction(() -> {
                             v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start();
-                            openLogin();
+                            openMain();
                         })
                         .start();
             });
@@ -61,7 +61,7 @@ public class SplashActivity extends AppCompatActivity {
             @Override
             public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
                 if (e1 != null && e2 != null && (e1.getY() - e2.getY() > 100) && Math.abs(velocityY) > 100) {
-                    openLogin();
+                    openMain();
                     return true;
                 }
                 return false;
@@ -202,8 +202,8 @@ public class SplashActivity extends AppCompatActivity {
         return super.onTouchEvent(event);
     }
 
-    private void openLogin() {
-        startActivity(new Intent(SplashActivity.this, LoginActivity.class));
+    private void openMain() {
+        startActivity(new Intent(SplashActivity.this, WatchlistActivity.class));
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         finish();
     }

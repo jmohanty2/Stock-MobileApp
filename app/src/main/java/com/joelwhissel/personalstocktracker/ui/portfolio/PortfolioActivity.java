@@ -34,6 +34,7 @@ import com.joelwhissel.personalstocktracker.data.repository.Resource;
 import com.joelwhissel.personalstocktracker.domain.Holding;
 import com.joelwhissel.personalstocktracker.domain.InputValidator;
 import com.joelwhissel.personalstocktracker.domain.PortfolioSummary;
+import com.joelwhissel.personalstocktracker.domain.StockQuote;
 import com.joelwhissel.personalstocktracker.domain.ValidationResult;
 import com.joelwhissel.personalstocktracker.domain.enums.ErrorType;
 import com.joelwhissel.personalstocktracker.ui.ErrorMessages;
@@ -135,23 +136,61 @@ public class PortfolioActivity extends AppCompatActivity {
         if (chartPortfolio == null) return;
 
         List<Entry<Object>> entries = new ArrayList<>();
+
         if (holdings == null || holdings.isEmpty()) {
-            entries.add(new Entry<>(0f, 100f, null, null));
-            entries.add(new Entry<>(1f, 102f, null, null));
-            entries.add(new Entry<>(2f, 99f, null, null));
-            entries.add(new Entry<>(3f, 105f, null, null));
-            entries.add(new Entry<>(4f, 108f, null, null));
-            entries.add(new Entry<>(5f, 112f, null, null));
+            entries.add(new Entry<>(0f, 0f, null, null));
+            entries.add(new Entry<>(1f, 0f, null, null));
         } else {
-            for (int i = 0; i < 8; i++) {
-                float total = 0f;
-                for (Holding h : holdings) {
-                    double val = h.marketValue();
-                    total += (float) (val * (1.0 + Math.sin(i * 0.8 + h.getTicker().hashCode() % 5) * 0.03));
+            double totalCost = 0;
+            double totalPrevClose = 0;
+            double totalOpen = 0;
+            double totalLow = 0;
+            double totalHigh = 0;
+            double totalCurrent = 0;
+
+            for (Holding h : holdings) {
+                totalCost += h.costBasis();
+                if (h.hasQuote() && h.getQuote() != null) {
+                    double shares = h.getShares();
+                    StockQuote q = h.getQuote();
+                    totalPrevClose += shares * q.getPreviousClose();
+                    totalOpen += shares * q.getOpen();
+                    totalLow += shares * q.getDayLow();
+                    totalHigh += shares * q.getDayHigh();
+                    totalCurrent += h.marketValue();
+                } else {
+                    totalPrevClose += h.costBasis();
+                    totalOpen += h.costBasis();
+                    totalLow += h.costBasis();
+                    totalHigh += h.costBasis();
+                    totalCurrent += h.costBasis();
                 }
-                if (total == 0) total = 100f + i * 5f;
-                entries.add(new Entry<>((float) i, total, null, null));
             }
+
+            entries.add(new Entry<>(0f, (float) totalCost, null, null));
+            entries.add(new Entry<>(1f, (float) totalPrevClose, null, null));
+            entries.add(new Entry<>(2f, (float) totalOpen, null, null));
+            entries.add(new Entry<>(3f, (float) totalLow, null, null));
+            entries.add(new Entry<>(4f, (float) totalHigh, null, null));
+            entries.add(new Entry<>(5f, (float) totalCurrent, null, null));
+
+            boolean isPositive = totalCurrent >= totalPrevClose;
+            int lineColor = isPositive ? Color.parseColor("#4ADE80") : Color.parseColor("#F87171");
+            int fillColor = isPositive ? Color.parseColor("#304ADE80") : Color.parseColor("#30F87171");
+
+            LineDataSet<Object> dataSet = new LineDataSet<>(entries, "Portfolio");
+            dataSet.setMode(LineDataSet.Mode.CUBIC_BEZIER);
+            dataSet.setDrawCirclesEnabled(false);
+            dataSet.setDrawValuesEnabled(false);
+            dataSet.setLineWidth(2.5f);
+            dataSet.setColor(lineColor);
+            dataSet.setDrawFilledEnabled(true);
+            dataSet.setFillColor(fillColor);
+
+            LineData lineData = new LineData(dataSet);
+            chartPortfolio.setData(lineData);
+            chartPortfolio.invalidate();
+            return;
         }
 
         LineDataSet<Object> dataSet = new LineDataSet<>(entries, "Portfolio");
@@ -159,9 +198,7 @@ public class PortfolioActivity extends AppCompatActivity {
         dataSet.setDrawCirclesEnabled(false);
         dataSet.setDrawValuesEnabled(false);
         dataSet.setLineWidth(2.5f);
-        dataSet.setColor(Color.parseColor("#FBBF24"));
-        dataSet.setDrawFilledEnabled(true);
-        dataSet.setFillColor(Color.parseColor("#30FBBF24"));
+        dataSet.setColor(Color.parseColor("#64748B"));
 
         LineData lineData = new LineData(dataSet);
         chartPortfolio.setData(lineData);

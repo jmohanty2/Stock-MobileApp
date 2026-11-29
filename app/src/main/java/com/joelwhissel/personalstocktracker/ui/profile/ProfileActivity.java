@@ -8,8 +8,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.joelwhissel.personalstocktracker.R;
-import com.joelwhissel.personalstocktracker.ui.login.LoginActivity;
 import com.joelwhissel.personalstocktracker.ui.portfolio.PortfolioActivity;
+import com.joelwhissel.personalstocktracker.ui.splash.SplashActivity;
 import com.joelwhissel.personalstocktracker.ui.watchlist.WatchlistActivity;
 
 public class ProfileActivity extends AppCompatActivity {
@@ -23,7 +23,7 @@ public class ProfileActivity extends AppCompatActivity {
 
         MaterialButton btnLogout = findViewById(R.id.btn_logout);
         btnLogout.setOnClickListener(v -> {
-            Intent intent = new Intent(ProfileActivity.this, LoginActivity.class);
+            Intent intent = new Intent(ProfileActivity.this, SplashActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(intent);
             finish();
